@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { View, Text, Pressable, ActivityIndicator } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { userStyles } from '../styles/UserScreenStyle';
-import { getDeskById } from "../services/api";
+import { getDeskById, setDeskHeight } from "../services/api";
 import type { Desk } from "../types/desk";
-
 import { useAuth } from '../context/AuthContext';
 import { usePresets } from '../context/PresetsContext';
 
@@ -56,7 +55,7 @@ export default function UserScreen() {
             {!loading && desk && <YourDesk desk={desk} />}
 
             <Text style={userStyles.PresetTextHeader}>Presets</Text>
-            <Preset />
+            <Preset desk={desk} />
             <Profile />
             <Pressable onPress={logout} style={{ padding: 16, alignItems: 'center' }}>
                 <Text style={{ color: '#b91c1c', fontWeight: '600' }}>Log out</Text>
@@ -86,15 +85,23 @@ function YourDesk({ desk }: { desk: Desk }) {
     );
 }
 
-function Preset() {
+function Preset({ desk }: { desk: Desk | null }) {
     const { sit: savedSit, stand: savedStand } = usePresets();
+    const moveTo = async (height: number) => {
+        if (!desk) return;
+        try {
+            await setDeskHeight(height, desk.id);
+        } catch (e) {
+            console.warn((e as Error).message);
+        }
+    };
     return (
         <View style={userStyles.PresetView}>
-            <Pressable style={userStyles.Preset}>
+            <Pressable style={userStyles.Preset} onPress={() => moveTo(savedSit)}>
                 <Text style={userStyles.PresetText}>Sit</Text>
                 <Text style={userStyles.PresetSubText}>{savedSit} cm</Text>
             </Pressable>
-            <Pressable style={userStyles.Preset}>
+            <Pressable style={userStyles.Preset} onPress={() => moveTo(savedStand)}>
                 <Text style={userStyles.PresetText}>Stand</Text>
                 <Text style={userStyles.PresetSubText}>{savedStand}cm</Text>
             </Pressable>
