@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, ActivityIndicator, Alert } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { userStyles } from '../styles/UserScreenStyle';
-import { getDeskById } from "../services/api";
+import { detectDesk, getDeskById } from "../services/api";
 import type { Desk } from "../types/desk";
 import { BeaconScanner } from '../services/beaconScanner';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +29,27 @@ export default function UserScreen() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [isConnected, setIsConnected] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+    const handleLogout = async () => {
+        if (isLoggingOut) {
+            return;
+        }
+
+        setIsLoggingOut(true);
+        try {
+            if (isConnected) {
+                await detectDesk('exited');
+            }
+            await logout();
+        } catch (error) {
+            setIsLoggingOut(false);
+            Alert.alert(
+                'Could not log out',
+                error instanceof Error ? error.message : 'Please try again.',
+            );
+        }
+    };
 
     useEffect(() => {
         setIsConnected(false);
@@ -78,8 +99,13 @@ export default function UserScreen() {
             <Text style={userStyles.PresetTextHeader}>Presets</Text>
             <Preset />
             <Profile />
-            <Pressable onPress={logout} style={{ padding: 16, alignItems: 'center' }}>
-                <Text style={{ color: '#b91c1c', fontWeight: '600' }}>Log out</Text>
+            <Pressable
+                onPress={() => void handleLogout()}
+                disabled={isLoggingOut}
+                style={{ padding: 16, alignItems: 'center' }}>
+                <Text style={{ color: '#b91c1c', fontWeight: '600' }}>
+                    {isLoggingOut ? 'Logging out...' : 'Log out'}
+                </Text>
             </Pressable>
         </View>
     );
