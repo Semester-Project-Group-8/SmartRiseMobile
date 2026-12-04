@@ -192,6 +192,7 @@ class BeaconScanService : Service() {
         if (trackedBeacon != null) {
             trackedBeacon.lastSeenAt = now
             trackedBeacon.rssi = result.rssi
+            emitHeartbeatIfDue(trackedBeacon, now)
             return
         }
         
@@ -203,6 +204,7 @@ class BeaconScanService : Service() {
                 address = address,
                 rssi = result.rssi,
                 lastSeenAt = now,
+                lastHeartbeatAt = pendingExit.lastHeartbeatAt,
             )
         } else {
             Log.d(TAG, "SmartRise entered range: $address, RSSI ${result.rssi}")
@@ -211,14 +213,26 @@ class BeaconScanService : Service() {
                 address = address,
                 rssi = result.rssi,
                 lastSeenAt = now,
+                lastHeartbeatAt = now,
             )
         }
             trackedBeacons[address] = beacon
             
             if (pendingExit == null) {
                 BeaconEventBus.emit("beaconEntered", beacon.toEvent())
+            } else {
+                emitHeartbeatIfDue(beacon, now)
             }
             updateNotification()
+    }
+
+    private fun emitHeartbeatIfDue(beacon: TrackedBeacon, now: Long) {
+        if (now - beacon.lastHeartbeatAt < BEACON_HEARTBEAT_INTERVAL_MS) {
+            return
+        }
+
+        beacon.lastHeartbeatAt = now
+        BeaconEventBus.emit("beaconHeartbeat", beacon.toEvent())
     }
 
     private fun expireBeacons() {
@@ -237,6 +251,7 @@ class BeaconScanService : Service() {
                     address = beacon.address,
                     rssi = beacon.rssi,
                     leftAt = now,
+                    lastHeartbeatAt = beacon.lastHeartbeatAt,
                 )
                 changed = true
             }
@@ -302,6 +317,7 @@ class BeaconScanService : Service() {
         val address: String,
         var rssi: Int,
         var lastSeenAt: Long,
+        var lastHeartbeatAt: Long,
     ) {
         fun toEvent(): Map<String, Any> = mapOf(
             "name" to name,
@@ -315,6 +331,7 @@ class BeaconScanService : Service() {
         val address: String,
         var rssi: Int,
         var leftAt: Long,
+        var lastHeartbeatAt: Long,
     ) {
         fun toEvent(): Map<String, Any> = mapOf(
             "name" to name,
@@ -330,6 +347,7 @@ class BeaconScanService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val TAG = "BeaconScanService"
         private const val BEACON_LOST_TIMEOUT_MS = 5000L
+        private const val BEACON_HEARTBEAT_INTERVAL_MS = 30_000L
         const val EXTRA_BEACON_NAME = "extra_beacon_name"
         private const val BEACON_FINAL_EXIT_TIMEOUT_MS = 60 * 60 * 1000L
     }

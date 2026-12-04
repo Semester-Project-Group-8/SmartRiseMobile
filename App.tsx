@@ -13,7 +13,7 @@ import { PresetsProvider } from './src/context/PresetsContext';
 import { requestBluetoothPermissions } from './src/services/bluetoothPermissions';
 import { BeaconScanner } from './src/services/beaconScanner';
 import Registration from './src/screens/CreateProfileScreen';
-import { getUserDeskBeacon, detectDesk } from './src/services/api';
+import { getUserDeskBeacon, detectDesk, heartbeatDesk } from './src/services/api';
 
 const Stack = createNativeStackNavigator();
 
@@ -27,6 +27,7 @@ function RootNavigator() {
 
     let isActive = true;
     let cleanupSubscriptions: (() => void) | undefined;
+    let heartbeatRequestInFlight = false;
 
     requestBluetoothPermissions()
       .then(async (allowed) => {
@@ -85,6 +86,24 @@ function RootNavigator() {
           },
         );
 
+        const heartbeatSubscription = BeaconScanner.addListener(
+          'beaconHeartbeat',
+          () => {
+            if (!isActive || heartbeatRequestInFlight) {
+              return;
+            }
+
+            heartbeatRequestInFlight = true;
+            void heartbeatDesk()
+              .catch((error: unknown) => {
+                console.error('Failed to report beacon heartbeat:', error);
+              })
+              .finally(() => {
+                heartbeatRequestInFlight = false;
+              });
+          },
+        );
+
         const errorSubscription = BeaconScanner.addListener(
           'scanError',
           (event) => {
@@ -95,6 +114,7 @@ function RootNavigator() {
         if (!isActive) {
           enteredSubscription.remove();
           exitedSubscription.remove();
+          heartbeatSubscription.remove();
           errorSubscription.remove();
           return;
         }
@@ -105,6 +125,7 @@ function RootNavigator() {
         cleanupSubscriptions = () => {
           enteredSubscription.remove();
           exitedSubscription.remove();
+          heartbeatSubscription.remove();
           errorSubscription.remove();
           BeaconScanner.stopBackgroundScanning();
         };
