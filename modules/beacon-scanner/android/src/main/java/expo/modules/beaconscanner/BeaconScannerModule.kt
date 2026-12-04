@@ -17,7 +17,7 @@ class BeaconScannerModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("BeaconScanner")
 
-        Events("beaconEntered", "beaconExited", "scanError")
+        Events("beaconEntered", "beaconExited", "beaconHeartbeat", "scanError")
 
         Function("startBackgroundScanning") { options: StartOptions? ->
             val context = appContext.reactContext

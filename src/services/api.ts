@@ -151,6 +151,13 @@ export async function detectDesk(state: 'entered' | 'exited'): Promise<ApiMessag
   });
 }
 
+export async function heartbeatDesk(): Promise<ApiMessage> {
+    return request<ApiMessage>('/api/desks/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({}),
+    });
+}
+
 export async function getUserDeskBeacon(userId: string): Promise<ApiBeaconAssignment | null> {
   return request<ApiBeaconAssignment | null>(
     `/users/${encodeURIComponent(userId)}/desk`,
