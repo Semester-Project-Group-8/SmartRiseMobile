@@ -2,6 +2,7 @@ export type ApiDesk = {
   id: string;
   minor: number;
   preferredHeight: number;
+  secondHeight: number;
   companyHeight: number;
   employeeId: string | null;
   departmentId: string | null;

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import * as SecureStore from 'expo-secure-store';
+import { useAuth } from './AuthContext';
 
 type Mode = 'sit' | 'stand';
 type PresetsContextType = {
@@ -14,7 +15,10 @@ const PresetsContext = createContext<PresetsContextType>({
     mode: 'stand',
     savePresets: async () => { },
 });
+const DEFAULTS = { sit: 70, stand: 100, mode: 'stand' as Mode };
+
 export function PresetsProvider({ children }: { children: React.ReactNode }) {
+    const { user } = useAuth();
     const [sit, setSit] = useState(70);
     const [stand, setStand] = useState(100);
     const [mode, setMode] = useState<Mode>('stand');
@@ -25,17 +29,18 @@ export function PresetsProvider({ children }: { children: React.ReactNode }) {
         setMode(newMode);
     };
     useEffect(() => {
+        let cancelled = false;
         const loadPresets = async () => {
             const saved = await SecureStore.getItemAsync("presets");
-            if (saved) {
-                const parsed = JSON.parse(saved);
-                setSit(parsed.sit);
-                setStand(parsed.stand);
-                if (parsed.mode) setMode(parsed.mode);
-            }
+            const parsed = saved ? JSON.parse(saved) : DEFAULTS;
+            if (cancelled) return;
+            setSit(parsed.sit ?? DEFAULTS.sit);
+            setStand(parsed.stand ?? DEFAULTS.stand);
+            setMode(parsed.mode ?? DEFAULTS.mode);
         };
         loadPresets();
-    }, []);
+        return () => { cancelled = true; };
+    }, [user]);
     return (
         <PresetsContext.Provider value={{ sit, stand, mode, savePresets }}>
             {children}

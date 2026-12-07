@@ -119,8 +119,7 @@ function Presets({ user }: { user: User }) {
                 return;
             }
 
-             const height = mode === 'sit' ? sit : stand;
-             await updatePresets(user.id, mode, height);
+            await updatePresets(user.id, mode, sit, stand);
             Alert.alert('Saved', 'Your presets were saved.');
         } catch (e) {
             Alert.alert('Saved on this phone only', `Couldn't save to the server: ${(e as Error).message}`);

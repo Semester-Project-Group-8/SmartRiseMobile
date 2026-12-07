@@ -40,6 +40,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 throw new Error('Admins should use the web app.');
             }
             await SecureStore.setItemAsync("user", JSON.stringify(found));
+            if (found.sitPreset != null && found.standPreset != null) {
+                await SecureStore.setItemAsync("presets", JSON.stringify({
+                    sit: found.sitPreset,
+                    stand: found.standPreset,
+                    mode: found.presetMode ?? 'stand',
+                }));
+            }
             setUser(found);
         } catch (error) {
             await SecureStore.deleteItemAsync("token");
@@ -50,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const logout = async () => {
         await SecureStore.deleteItemAsync("token");
         await SecureStore.deleteItemAsync("user");
+        await SecureStore.deleteItemAsync("presets");
         setUser(null);
     };
 
