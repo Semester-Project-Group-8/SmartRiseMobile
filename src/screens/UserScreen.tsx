@@ -6,7 +6,7 @@ import { getDeskById, setDeskHeight } from "../services/api";
 import type { Desk } from "../types/desk";
 import { useAuth } from '../context/AuthContext';
 import { usePresets } from '../context/PresetsContext';
-
+import { useAutoRefreshPresets } from '../hooks/useAutoRefreshPresets';
 function Header({ name }: { name: string }) {
     const navigation = useNavigation<any>();
     return (
@@ -44,7 +44,7 @@ export default function UserScreen() {
         };
         loadDesk();
     }, [user]);
-
+    useAutoRefreshPresets();
     return (
         <View style={userStyles.container}>
             <Header name={user?.name ?? 'User'} />

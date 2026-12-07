@@ -7,10 +7,11 @@ import { getDeskById, updatePresets } from '../services/api';
 import { RadioButton } from 'react-native-paper';
 import type { User } from '../types/user';
 import type { Desk } from '../types/desk';
-
+import { useAutoRefreshPresets } from '../hooks/useAutoRefreshPresets';
 const ROLE_LABELS = { user: 'User', cleaner: 'Cleaner', admin: 'Admin' };
 
 export default function UserProfileScreen() {
+    useAutoRefreshPresets();
     const { user } = useAuth();
     const [desk, setDesk] = useState<Desk | null>(null);
 
@@ -28,7 +29,6 @@ export default function UserProfileScreen() {
     if (!user) {
         return <Text>Not logged in.</Text>;
     }
-
     return (
          <ScrollView>
             <Header user={user} />
