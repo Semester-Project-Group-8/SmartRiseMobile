@@ -90,7 +90,7 @@ function Preset({ desk }: { desk: Desk | null }) {
     const moveTo = async (height: number) => {
         if (!desk) return;
         try {
-            await setDeskHeight(height, desk.id);
+            await setDeskHeight(height, desk.externalDeskId);
         } catch (e) {
             console.warn((e as Error).message);
         }

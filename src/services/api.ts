@@ -49,6 +49,7 @@ export function approvalMessage(approval: Status): string {
 function toDesk(desk: ApiDesk): Desk {
     return {
         id: desk.id,
+        externalDeskId: desk.externalDeskId,
         deskNum: desk.minor,
         currentHeight: Math.round(desk.preferredHeight / 10), // mm -> cm
         isConnected: false,
@@ -131,9 +132,9 @@ export async function getDeskById(id: string): Promise<Desk> {
 }
 
 
-export async function setDeskHeight(height: number, id: string): Promise<void> {
+export async function setDeskHeight(height: number, externalDeskId: string): Promise<void> {
     checkHeight(height);
-    await request<ApiMessage>(`/api/desks/${id}/height`, {
+    await request<ApiMessage>(`/api/desks/${encodeURIComponent(externalDeskId)}/height`, {
         method: 'PATCH',
         body: JSON.stringify({ position_mm: Math.round(height * 10) }),
     });

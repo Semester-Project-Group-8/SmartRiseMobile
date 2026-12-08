@@ -1,5 +1,6 @@
 export type ApiDesk = {
   id: string;
+  externalDeskId: string;
   minor: number;
   preferredHeight: number;
   secondHeight: number;
