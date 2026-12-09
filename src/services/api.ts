@@ -15,11 +15,21 @@ function toUser(employee: ApiEmployee): User {
         email: employee.email,
         dateOfBirth: employee.dateOfBirth,
         height: employee.height ?? 0,
-        sitPreset: employee.desk ? employee.desk.preferredHeight : null,
-        standPreset: null,
+        ...toPresets(employee.desk),
         role: employee.role === 'cleaner' ? 'cleaner' : employee.role === 'admin' ? 'admin' : 'user',
         approval: toApproval(employee.accountStatus),
         assignedDeskID: employee.desk ? employee.desk.id : null,
+    };
+}
+
+function toPresets(desk: ApiDesk | null): Pick<User, 'sitPreset' | 'standPreset' | 'presetMode'> {
+    if (!desk) return { sitPreset: null, standPreset: null, presetMode: null };
+    const preferred = Math.round(desk.preferredHeight / 10);
+    const second = Math.round(desk.secondHeight / 10);
+    return {
+        sitPreset: Math.min(preferred, second),
+        standPreset: Math.max(preferred, second),
+        presetMode: preferred <= second ? 'sit' : 'stand',
     };
 }
 
@@ -39,8 +49,9 @@ export function approvalMessage(approval: Status): string {
 function toDesk(desk: ApiDesk): Desk {
     return {
         id: desk.id,
+        externalDeskId: desk.externalDeskId,
         deskNum: desk.minor,
-        currentHeight: desk.preferredHeight,
+        currentHeight: Math.round(desk.preferredHeight / 10), // mm -> cm
         isConnected: false,
         assignedUserID: desk.employeeId ?? null,
         picoID: '',
@@ -98,11 +109,18 @@ export async function getUserByEmail(email: string): Promise<User | undefined> {
     return found ? toUser(found) : undefined;
 }
 
-export async function updatePresets(userId: string, presetValue: 'sit' | 'stand', preset: number): Promise<void> {
-    checkHeight(preset);
+// The chosen mode's height goes to preferredHeight, the other one to secondHeight (both in mm).
+export async function updatePresets(userId: string, mode: 'sit' | 'stand', sit: number, stand: number): Promise<void> {
+    checkHeight(sit);
+    checkHeight(stand);
+    const [preferred, second] = mode === 'sit' ? [sit, stand] : [stand, sit];
     await request<ApiMessage>(`/users/${userId}/presets`, {
         method: 'PATCH',
-        body: JSON.stringify({ presetValue: presetValue === 'sit', presetHeight: preset }),
+        body: JSON.stringify({
+            presetValue: mode === 'sit',
+            presetHeight: Math.round(preferred * 10),
+            secondHeight: Math.round(second * 10),
+        }),
     });
 }
 
@@ -114,9 +132,9 @@ export async function getDeskById(id: string): Promise<Desk> {
 }
 
 
-export async function setDeskHeight(height: number, id: string): Promise<void> {
+export async function setDeskHeight(height: number, externalDeskId: string): Promise<void> {
     checkHeight(height);
-    await request<ApiMessage>(`/api/desks/${id}/height`, {
+    await request<ApiMessage>(`/api/desks/${encodeURIComponent(externalDeskId)}/height`, {
         method: 'PATCH',
         body: JSON.stringify({ position_mm: Math.round(height * 10) }),
     });
