@@ -12,6 +12,8 @@ export type ScanErrorEvent = {
 
 export type StartScanningOptions = {
   beaconName: string;
+  apiUrl?: string;
+  authToken?: string;
 };
 
 type BeaconScannerModuleType = {

@@ -19,10 +19,16 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class BeaconScanService : Service() {
     private var scanCallback: ScanCallback? = null
     private var beaconName: String? = null
+    private var apiUrl: String? = null
+    private var authToken: String? = null
+    private val networkExecutor = Executors.newSingleThreadExecutor()
     private val trackedBeacons = mutableMapOf<String, TrackedBeacon>()
     private val pendingFinalExits = mutableMapOf<String, PendingFinalExit>()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -80,7 +86,25 @@ class BeaconScanService : Service() {
             return START_NOT_STICKY
         }
 
-        val nextBeaconName = intent?.getStringExtra(EXTRA_BEACON_NAME)
+        // When Android restarts a sticky service after killing the app, the intent is null.
+        // Fall back to the settings saved on the last start so heartbeats keep going.
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val nextBeaconName: String?
+        if (intent != null) {
+            nextBeaconName = intent.getStringExtra(EXTRA_BEACON_NAME)
+            apiUrl = intent.getStringExtra(EXTRA_API_URL)
+            authToken = intent.getStringExtra(EXTRA_AUTH_TOKEN)
+            prefs.edit()
+                .putString(EXTRA_BEACON_NAME, nextBeaconName)
+                .putString(EXTRA_API_URL, apiUrl)
+                .putString(EXTRA_AUTH_TOKEN, authToken)
+                .apply()
+        } else {
+            Log.d(TAG, "Service restarted by the system, restoring saved settings.")
+            nextBeaconName = prefs.getString(EXTRA_BEACON_NAME, null)
+            apiUrl = prefs.getString(EXTRA_API_URL, null)
+            authToken = prefs.getString(EXTRA_AUTH_TOKEN, null)
+        }
 
         if (nextBeaconName.isNullOrBlank()) {
             Log.w(TAG, "No beacon name configured.")
@@ -100,6 +124,7 @@ class BeaconScanService : Service() {
     override fun onDestroy() {
         stopScanning()
         handler.removeCallbacks(expireBeaconsRunnable)
+        networkExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -233,6 +258,42 @@ class BeaconScanService : Service() {
 
         beacon.lastHeartbeatAt = now
         BeaconEventBus.emit("beaconHeartbeat", beacon.toEvent())
+        sendHeartbeat()
+    }
+
+    // Sent from native code so it still works when the JS side is gone (app swiped away).
+    private fun sendHeartbeat() {
+        val baseUrl = apiUrl?.trimEnd('/')
+        val token = authToken
+        if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) {
+            Log.w(TAG, "Heartbeat skipped: API URL or auth token missing.")
+            return
+        }
+
+        networkExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$baseUrl/api/desks/heartbeat").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                connection.outputStream.use { it.write("{}".toByteArray()) }
+                val status = connection.responseCode
+                if (status in 200..299) {
+                    Log.d(TAG, "Heartbeat sent (HTTP $status).")
+                } else {
+                    Log.w(TAG, "Heartbeat rejected (HTTP $status).")
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Heartbeat request failed.", error)
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     private fun expireBeacons() {
@@ -349,6 +410,9 @@ class BeaconScanService : Service() {
         private const val BEACON_LOST_TIMEOUT_MS = 5000L
         private const val BEACON_HEARTBEAT_INTERVAL_MS = 30_000L
         const val EXTRA_BEACON_NAME = "extra_beacon_name"
+        const val EXTRA_API_URL = "extra_api_url"
+        const val EXTRA_AUTH_TOKEN = "extra_auth_token"
+        const val PREFS_NAME = "beacon_scanner_service"
         private const val BEACON_FINAL_EXIT_TIMEOUT_MS = 60 * 60 * 1000L
     }
 }

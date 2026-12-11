@@ -13,7 +13,9 @@ import { PresetsProvider } from './src/context/PresetsContext';
 import { requestBluetoothPermissions } from './src/services/bluetoothPermissions';
 import { BeaconScanner } from './src/services/beaconScanner';
 import Registration from './src/screens/CreateProfileScreen';
-import { getUserDeskBeacon, detectDesk, heartbeatDesk } from './src/services/api';
+import * as SecureStore from 'expo-secure-store';
+import { getUserDeskBeacon, detectDesk } from './src/services/api';
+import { API_URL } from './src/services/config';
 
 const Stack = createNativeStackNavigator();
 
@@ -22,12 +24,14 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!user) {
+      // Logged out: stop the native scanner (and its saved token).
+      // This is the only place scanning stops, so swiping the app away keeps it running.
+      BeaconScanner.stopBackgroundScanning();
       return;
     }
 
     let isActive = true;
     let cleanupSubscriptions: (() => void) | undefined;
-    let heartbeatRequestInFlight = false;
 
     requestBluetoothPermissions()
       .then(async (allowed) => {
@@ -86,22 +90,11 @@ function RootNavigator() {
           },
         );
 
+        // The heartbeat request itself is sent by the native service, so it keeps
+        // working when the app is in the background or swiped away. This only logs it.
         const heartbeatSubscription = BeaconScanner.addListener(
           'beaconHeartbeat',
-          () => {
-            if (!isActive || heartbeatRequestInFlight) {
-              return;
-            }
-
-            heartbeatRequestInFlight = true;
-            void heartbeatDesk()
-              .catch((error: unknown) => {
-                console.error('Failed to report beacon heartbeat:', error);
-              })
-              .finally(() => {
-                heartbeatRequestInFlight = false;
-              });
-          },
+          () => console.log('Beacon heartbeat (sent natively)'),
         );
 
         const errorSubscription = BeaconScanner.addListener(
@@ -118,8 +111,18 @@ function RootNavigator() {
           errorSubscription.remove();
           return;
         }
+        const authToken = await SecureStore.getItemAsync('token');
+        if (!isActive) {
+          enteredSubscription.remove();
+          exitedSubscription.remove();
+          heartbeatSubscription.remove();
+          errorSubscription.remove();
+          return;
+        }
         BeaconScanner.startBackgroundScanning({
           beaconName,
+          apiUrl: API_URL,
+          authToken: authToken ?? undefined,
         });
 
         cleanupSubscriptions = () => {
@@ -127,7 +130,8 @@ function RootNavigator() {
           exitedSubscription.remove();
           heartbeatSubscription.remove();
           errorSubscription.remove();
-          BeaconScanner.stopBackgroundScanning();
+          // Don't stop the service here: this cleanup also runs when the app is
+          // swiped away (React tears down), and the service must keep sending heartbeats.
         };
       })
       .catch(() => {
