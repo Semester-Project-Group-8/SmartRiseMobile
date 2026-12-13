@@ -59,7 +59,7 @@ function toDesk(desk: ApiDesk): Desk {
 }
 
 function checkHeight(height: number) {
-    if (height < 30 || height > 150) {
+    if (!Number.isFinite(height) || height < 30 || height > 150) {
         throw new Error('Height must be between 30 and 150 cm.');
     }
 }
