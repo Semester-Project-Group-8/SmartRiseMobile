@@ -1,7 +1,7 @@
 import { request, ApiError } from './request';
 import type { Status, User } from '../types/user';
 import type { Desk } from '../types/desk';
-import type { ApiCreateEmployeeRequest, ApiDesk, ApiEmployee, ApiLoginResponse, ApiMessage, ApiBeaconAssignment, ApiTicket } from '../types/api';
+import { type ApiCreateEmployeeRequest, type ApiDesk, type ApiEmployee, type ApiLoginResponse, type ApiMessage, type ApiBeaconAssignment, type ApiTicket, ApiDepartment } from '../types/api';
 
 
 
@@ -184,4 +184,19 @@ export async function reportProblem(title: string, description: string, employee
 
 export async function getReports() {
   return request<ApiTicket[]>('/api/reports');
+}
+
+export async function getUserDepartments(userId: string): Promise<ApiDepartment[]>{
+    const result=await request <ApiDepartment[] | ApiDepartment>(
+        `/users/${encodeURIComponent(userId)}/departments`,
+
+    );
+    return Array.isArray(result)? result:[result];
+}
+
+export async function liftDepartmentDesks(departmentId:string): Promise<void> {
+    await request <ApiMessage>(
+        `/api/desks/lift/department/${encodeURIComponent(departmentId)}`,
+        {method: 'POST'},
+    );
 }

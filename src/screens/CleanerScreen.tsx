@@ -1,22 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View, Text, Pressable, Alert, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { cleanerStyles } from "../styles/CleanerScreenStyle";
-import { setAllDeskHeights } from "../services/api";
-
+import { getUserDepartments, liftDepartmentDesks } from "../services/api";
+import { ApiDepartment } from "../types/api";
 import { useAuth } from '../context/AuthContext';
 
-type Department = { id: string; name: string };
 
-// TODO: placeholder data, replace once the department endpoints exist.
-const DEPARTMENTS: Department[] = [
-  { id: '1', name: 'Department 1' },
-  { id: '2', name: 'Department 2' },
-  { id: '3', name: 'Department 3' },
-  { id: '4', name: 'Department 4' },
-  { id: '5', name: 'Department 5' },
-];
+
+
 
 function Header() {
   return (
@@ -30,16 +23,30 @@ function Header() {
 }
 
 export default function CleanerScreen() {
-  const { logout } = useAuth();
+  const {user, logout } = useAuth();
   const insets = useSafeAreaInsets();
   const [lifting, setLifting] = useState(false);
-  const [department, setDepartment] = useState<Department>(DEPARTMENTS[0]);
+  const [departments, setDepartments] = useState<ApiDepartment[]>([]);
+  const [department, setDepartment] = useState<ApiDepartment | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    getUserDepartments(user.id)
+      .then((list) => {
+        setDepartments(list);
+        setDepartment(list[0] ?? null);
+      })
+      .catch((e) => Alert.alert('Could not load departments', (e as Error).message))
+      .finally(() => setLoading(false));
+  }, [user]);
 
   const handleLift = async () => {
+    if (!department) return;
     setLifting(true);
     try {
-      await setAllDeskHeights(140);
-      Alert.alert('Done', 'All tables are going up.');
+      await liftDepartmentDesks(department.id);
+      Alert.alert('Done', `Tables in Department ${department.major} are going up.`);
     } catch (e) {
       Alert.alert('Could not lift the tables', (e as Error).message);
     } finally {
@@ -56,13 +63,18 @@ export default function CleanerScreen() {
       ]}
     >
       <Header></Header>
-      <DepartmentCard department={department} onChange={setDepartment} />
+      <DepartmentCard
+        departments={departments}
+        department={department}
+        loading={loading}
+        onChange={setDepartment}
+      />
       <Pressable
-        style={[cleanerStyles.button, lifting && { opacity: 0.6 }]}
+        style={[cleanerStyles.button, (lifting || !department) && { opacity: 0.6 }]}
         onPress={handleLift}
-        disabled={lifting}
+        disabled={lifting || !department}
       >
-        <Text style={cleanerStyles.buttonText}>{lifting ? 'Lifting...' : 'Lift up all tables'}</Text>
+        <Text style={cleanerStyles.buttonText}>{lifting ? 'Lifting...' : 'Lift up tables in this department'}</Text>
       </Pressable>
       <Footer></Footer>
       <Pressable onPress={logout} style={cleanerStyles.logoutButton}>
@@ -72,21 +84,45 @@ export default function CleanerScreen() {
   )
 }
 
-function DepartmentCard({ department, onChange }: {
-  department: Department;
-  onChange: (department: Department) => void;
+function departmentLabel(department: ApiDepartment) {
+  return `Department ${department.major}`;
+}
+
+function DepartmentCard({ departments, department, loading, onChange }: {
+  departments: ApiDepartment[];
+  department: ApiDepartment | null;
+  loading: boolean;
+  onChange: (department: ApiDepartment) => void;
 }) {
   const [open, setOpen] = useState(false);
 
-  const handleSelect = (selected: Department) => {
+  const handleSelect = (selected: ApiDepartment) => {
     onChange(selected);
     setOpen(false);
   };
 
+  if (loading) {
+    return (
+      <View style={cleanerStyles.departmentCard}>
+        <Text style={cleanerStyles.departmentLabel}>Loading your departments...</Text>
+      </View>
+    );
+  }
+
+  if (!department) {
+    return (
+      <View style={cleanerStyles.departmentCard}>
+        <Text style={cleanerStyles.departmentLabel}>
+          You&apos;re not assigned to any department. Please contact your admin.
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <View style={cleanerStyles.departmentCard}>
       <Text style={cleanerStyles.departmentLabel}>Your current department</Text>
-      <Text style={cleanerStyles.departmentName}>{department.name}</Text>
+      <Text style={cleanerStyles.departmentName}>{departmentLabel(department)}</Text>
 
       <Pressable
         style={cleanerStyles.dropdown}
@@ -100,7 +136,7 @@ function DepartmentCard({ department, onChange }: {
 
       {open && (
         <View style={cleanerStyles.dropdownList}>
-          {DEPARTMENTS.map(item => {
+          {departments.map(item => {
             const selected = item.id === department.id;
             return (
               <Pressable
@@ -111,7 +147,7 @@ function DepartmentCard({ department, onChange }: {
                 accessibilityState={{ selected }}
               >
                 <Text style={[cleanerStyles.dropdownText, selected && cleanerStyles.dropdownTextSelected]}>
-                  {item.name}
+                  {departmentLabel(item)}
                 </Text>
                 {selected && <Ionicons name="checkmark" size={20} color="#2563eb" />}
               </Pressable>

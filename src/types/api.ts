@@ -50,3 +50,11 @@ export type ApiTicket = {
   employeeId: string | null;
   deskId: string;
 };
+
+export type ApiDepartment={
+  id:string;
+  major: number;
+  startTime: string;
+  endTime: string;
+  adminId: string| null;
+}
