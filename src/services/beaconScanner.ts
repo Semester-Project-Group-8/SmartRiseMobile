@@ -12,13 +12,15 @@ export type ScanErrorEvent = {
 
 export type StartScanningOptions = {
   beaconName: string;
+  apiUrl?: string;
+  authToken?: string;
 };
 
 type BeaconScannerModuleType = {
   startBackgroundScanning(options: StartScanningOptions): void;
   stopBackgroundScanning(): void;
   addListener(
-    eventName: 'beaconEntered' | 'beaconExited',
+    eventName: 'beaconEntered' | 'beaconExited' | 'beaconHeartbeat',
     listener: (event: BeaconDetectedEvent) => void,
   ): EventSubscription;
   addListener(
