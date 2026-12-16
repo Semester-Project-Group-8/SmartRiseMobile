@@ -100,6 +100,7 @@ export const UserProfileScreenStyle = StyleSheet.create({
         backgroundColor: '#2563eb',
         margin: 15,
         padding:10,
+        marginBottom:50,
     },
 
     SaveButtonPressed:{
@@ -112,5 +113,9 @@ export const UserProfileScreenStyle = StyleSheet.create({
         fontSize: 15,
         fontWeight: "bold",
         textAlign: "center"
-    }
+    },
+
+    RadioLabel:{
+        fontSize: 15,
+    },
 });

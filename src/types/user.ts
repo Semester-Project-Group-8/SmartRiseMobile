@@ -10,6 +10,7 @@ export type User = {
   height: number;
   sitPreset: number | null;
   standPreset: number | null;
+  presetMode: 'sit' | 'stand' | null;
   role: UserRole;
   approval: Status;
   assignedDeskID: string | null;
