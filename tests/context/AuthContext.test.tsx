@@ -1,145 +1,146 @@
-import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import * as SecureStore from 'expo-secure-store';
 import { AuthProvider, useAuth } from '../../src/context/AuthContext';
-import { getUserByEmail, login as apiLogin } from '../../src/services/api';
-import type { User } from '../../src/types/user';
-import { readSecureStore, resetSecureStore, secureStoreMock } from '../helpers/mockSecureStore';
+import { getUserByEmail, login } from '../../src/services/api';
 
-jest.mock('expo-secure-store', () => require('../helpers/mockSecureStore').secureStoreMock);
+jest.mock('expo-secure-store', () => ({
+    getItemAsync: jest.fn(),
+    setItemAsync: jest.fn(),
+    deleteItemAsync: jest.fn(),
+}));
 jest.mock('../../src/services/api', () => ({
     ...jest.requireActual('../../src/services/api'),
     login: jest.fn(),
     getUserByEmail: jest.fn(),
 }));
 
-const apiLoginMock = apiLogin as jest.MockedFunction<typeof apiLogin>;
-const getUserByEmailMock = getUserByEmail as jest.MockedFunction<typeof getUserByEmail>;
+const mockGetItem = SecureStore.getItemAsync as jest.Mock;
+const mockSetItem = SecureStore.setItemAsync as jest.Mock;
+const mockDeleteItem = SecureStore.deleteItemAsync as jest.Mock;
+const mockLogin = login as jest.Mock;
+const mockGetUserByEmail = getUserByEmail as jest.Mock;
 
-function makeUser(overrides: Partial<User> = {}): User {
-    return {
-        id: 'user-1',
-        name: 'Anna',
-        surname: 'Novak',
-        email: 'anna@example.com',
-        height: 170,
-        sitPreset: 70,
-        standPreset: 110,
-        presetMode: 'sit',
-        role: 'user',
-        approval: 'approved',
-        assignedDeskID: 'desk-1',
-        ...overrides,
-    };
-}
-
-const wrapper = ({ children }: { children: React.ReactNode }) => <AuthProvider>{children}</AuthProvider>;
-
-async function renderAuth() {
-    const hook = await renderHook(() => useAuth(), { wrapper });
-    await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
-    return hook;
-}
+const user = {
+    id: 'user-1',
+    name: 'Anna',
+    surname: 'Novak',
+    email: 'anna@example.com',
+    height: 170,
+    sitPreset: 70,
+    standPreset: 110,
+    presetMode: 'sit',
+    role: 'user',
+    approval: 'approved',
+    assignedDeskID: 'desk-1',
+};
 
 beforeEach(() => {
-    resetSecureStore();
-    apiLoginMock.mockReset();
-    getUserByEmailMock.mockReset();
+    jest.clearAllMocks();
+    mockGetItem.mockResolvedValue(null);
+    mockDeleteItem.mockResolvedValue(undefined);
+    console.warn = jest.fn();
 });
 
-describe('AuthProvider: restoring a saved login on start', () => {
+describe('restoring a saved login', () => {
     it('restores the saved user', async () => {
-        resetSecureStore({ token: 't', user: JSON.stringify(makeUser()) });
+        mockGetItem.mockResolvedValueOnce('my-token');
+        mockGetItem.mockResolvedValueOnce(JSON.stringify(user));
 
-        const { result } = await renderAuth();
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-        expect(result.current.user).toEqual(makeUser());
-    });
-
-    it('stops loading and stays logged out when the saved user is not valid JSON', async () => {
-        resetSecureStore({ token: 't', user: '{not json' });
-
-        const { result } = await renderAuth();
-
-        expect(result.current.user).toBeNull();
-    });
-
-    it('does not restore a saved admin and clears their token and user', async () => {
-        resetSecureStore({ token: 't', user: JSON.stringify(makeUser({ role: 'admin' })) });
-
-        const { result } = await renderAuth();
-
-        expect(result.current.user).toBeNull();
-        expect(readSecureStore('token')).toBeNull();
-        expect(readSecureStore('user')).toBeNull();
-    });
-});
-
-describe('AuthProvider: login', () => {
-    it('stores the token, user and presets and sets the logged-in user', async () => {
-        const user = makeUser();
-        apiLoginMock.mockResolvedValue('jwt');
-        getUserByEmailMock.mockResolvedValue(user);
-        const { result } = await renderAuth();
-
-        await act(() => result.current.login('anna@example.com', 'secret'));
-
-        expect(readSecureStore('token')).toBe('jwt');
-        expect(JSON.parse(readSecureStore('user')!)).toEqual(user);
-        expect(JSON.parse(readSecureStore('presets')!)).toEqual({ sit: 70, stand: 110, mode: 'sit' });
         expect(result.current.user).toEqual(user);
     });
 
-    it('rethrows a failed login and stores nothing', async () => {
-        apiLoginMock.mockRejectedValue(new Error('Wrong email or password'));
-        const { result } = await renderAuth();
+    it('stays logged out when the saved user is not valid JSON', async () => {
+        mockGetItem.mockResolvedValueOnce('my-token');
+        mockGetItem.mockResolvedValueOnce('{not json');
 
-        const promise = result.current.login('anna@example.com', 'wrong');
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-        await expect(promise).rejects.toThrow('Wrong email or password');
-        expect(readSecureStore('token')).toBeNull();
         expect(result.current.user).toBeNull();
     });
 
-    it('refuses an account that is still pending approval and removes the token', async () => {
-        apiLoginMock.mockResolvedValue('jwt');
-        getUserByEmailMock.mockResolvedValue(makeUser({ approval: 'pending' }));
-        const { result } = await renderAuth();
+    it('does not restore an admin and deletes the saved login', async () => {
+        const admin = { ...user, role: 'admin' };
+        mockGetItem.mockResolvedValueOnce('my-token');
+        mockGetItem.mockResolvedValueOnce(JSON.stringify(admin));
 
-        const promise = result.current.login('anna@example.com', 'secret');
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-        await expect(promise).rejects.toThrow(
-            'Your account is waiting for admin approval. You can log in once it is approved.',
-        );
-        expect(readSecureStore('token')).toBeNull();
         expect(result.current.user).toBeNull();
+        expect(mockDeleteItem).toHaveBeenCalledWith('token');
+        expect(mockDeleteItem).toHaveBeenCalledWith('user');
     });
 });
 
-describe('AuthProvider: logout', () => {
-    it('clears the token, user and presets and logs the user out', async () => {
-        resetSecureStore({ token: 't', user: JSON.stringify(makeUser()), presets: '{"sit":70}' });
-        const { result } = await renderAuth();
+describe('login', () => {
+    it('saves the login and sets the user', async () => {
+        mockLogin.mockResolvedValue('my-token');
+        mockGetUserByEmail.mockResolvedValue(user);
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        await act(() => result.current.login('anna@example.com', 'secret'));
+
+        expect(result.current.user).toEqual(user);
+        expect(mockSetItem).toHaveBeenCalledWith('token', 'my-token');
+        expect(mockSetItem).toHaveBeenCalledWith('user', JSON.stringify(user));
+        expect(mockSetItem).toHaveBeenCalledWith('presets', JSON.stringify({ sit: 70, stand: 110, mode: 'sit' }));
+    });
+
+    it('throws an error and saves nothing when the password is wrong', async () => {
+        mockLogin.mockRejectedValue(new Error('Wrong email or password'));
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        await expect(result.current.login('anna@example.com', 'wrong')).rejects.toThrow('Wrong email or password');
+        expect(result.current.user).toBeNull();
+        expect(mockSetItem).not.toHaveBeenCalled();
+    });
+
+    it('does not log in a user who is waiting for approval', async () => {
+        mockLogin.mockResolvedValue('my-token');
+        mockGetUserByEmail.mockResolvedValue({ ...user, approval: 'pending' });
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        await expect(result.current.login('anna@example.com', 'secret')).rejects.toThrow(
+            'Your account is waiting for admin approval. You can log in once it is approved.'
+        );
+        expect(result.current.user).toBeNull();
+        expect(mockDeleteItem).toHaveBeenCalledWith('token');
+    });
+});
+
+describe('logout', () => {
+    it('deletes the saved data and logs the user out', async () => {
+        mockGetItem.mockResolvedValueOnce('my-token');
+        mockGetItem.mockResolvedValueOnce(JSON.stringify(user));
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.user).toEqual(user));
 
         await act(() => result.current.logout());
 
         expect(result.current.user).toBeNull();
-        expect(readSecureStore('token')).toBeNull();
-        expect(readSecureStore('user')).toBeNull();
-        expect(readSecureStore('presets')).toBeNull();
+        expect(mockDeleteItem).toHaveBeenCalledWith('token');
+        expect(mockDeleteItem).toHaveBeenCalledWith('user');
+        expect(mockDeleteItem).toHaveBeenCalledWith('presets');
     });
 
-    it('rejects with the storage error when secure storage cannot be cleared', async () => {
-        resetSecureStore({ token: 't', user: JSON.stringify(makeUser()) });
-        const { result } = await renderAuth();
-        secureStoreMock.deleteItemAsync.mockRejectedValue(new Error('Keychain locked'));
+    it('throws an error when the saved data cannot be deleted', async () => {
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        mockDeleteItem.mockRejectedValueOnce(new Error('Storage error'));
 
-        const promise = result.current.logout();
-
-        await expect(promise).rejects.toThrow('Keychain locked');
+        await expect(result.current.logout()).rejects.toThrow('Storage error');
     });
 
     it('works when nobody is logged in', async () => {
-        const { result } = await renderAuth();
+        const { result } = await renderHook(() => useAuth(), { wrapper: AuthProvider });
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
 
         await act(() => result.current.logout());
 

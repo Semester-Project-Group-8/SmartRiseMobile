@@ -7,57 +7,48 @@ import {
     updatePresets,
 } from '../../src/services/api';
 import { ApiError, request } from '../../src/services/request';
-import type { ApiCreateEmployeeRequest, ApiDesk, ApiTicket } from '../../src/types/api';
 
 jest.mock('../../src/services/request', () => ({
     ...jest.requireActual('../../src/services/request'),
     request: jest.fn(),
 }));
-jest.mock('expo-secure-store', () => require('../helpers/mockSecureStore').secureStoreMock);
 
-const requestMock = request as jest.MockedFunction<typeof request>;
-
-const HEIGHT_ERROR = 'Height must be between 30 and 150 cm.';
-
-function sentBody() {
-    return JSON.parse(requestMock.mock.calls[0][1]!.body as string);
-}
+const mockRequest = request as jest.Mock;
 
 beforeEach(() => {
-    requestMock.mockReset();
+    jest.clearAllMocks();
 });
 
 describe('login', () => {
-    it('returns the token and sends the trimmed email', async () => {
-        requestMock.mockResolvedValue({ token: 'jwt-token' });
+    it('returns the token and removes spaces around the email', async () => {
+        mockRequest.mockResolvedValue({ token: 'my-token' });
 
-        const token = await login('  anna@example.com ', 'secret');
+        const result = await login('  anna@example.com ', 'secret');
 
-        expect(token).toBe('jwt-token');
-        expect(sentBody()).toEqual({ userMail: 'anna@example.com', password: 'secret' });
+        expect(result).toBe('my-token');
+        expect(mockRequest).toHaveBeenCalledWith('/api/login', {
+            method: 'POST',
+            body: JSON.stringify({ userMail: 'anna@example.com', password: 'secret' }),
+        });
     });
 
-    it('throws "Wrong email or password" when the credentials are wrong', async () => {
-        requestMock.mockRejectedValue(new ApiError(401, 'Unauthorized'));
+    it('throws an error when the password is wrong', async () => {
+        mockRequest.mockRejectedValue(new ApiError(401, 'Unauthorized'));
 
-        const promise = login('anna@example.com', 'wrong');
-
-        await expect(promise).rejects.toThrow('Wrong email or password');
+        await expect(login('anna@example.com', 'wrong')).rejects.toThrow('Wrong email or password');
     });
 
-    it('throws the waiting-for-approval message for an unapproved account', async () => {
-        requestMock.mockRejectedValue(new ApiError(403, 'Request failed: 403'));
+    it('throws an error when the account is not approved yet', async () => {
+        mockRequest.mockRejectedValue(new ApiError(403, 'Request failed: 403'));
 
-        const promise = login('anna@example.com', 'secret');
-
-        await expect(promise).rejects.toThrow(
-            'Your account is waiting for admin approval. You can log in once it is approved.',
+        await expect(login('anna@example.com', 'secret')).rejects.toThrow(
+            'Your account is waiting for admin approval. You can log in once it is approved.'
         );
     });
 });
 
 describe('createUser', () => {
-    const newEmployee: ApiCreateEmployeeRequest = {
+    const newUser = {
         name: 'Anna Novak',
         email: 'anna@example.com',
         passwordHash: 'secret',
@@ -66,93 +57,94 @@ describe('createUser', () => {
         height: 170,
     };
 
-    it('posts the new employee to /users/employee', async () => {
-        requestMock.mockResolvedValue({});
+    it('sends the new user to the server', async () => {
+        mockRequest.mockResolvedValue({});
 
-        await createUser(newEmployee);
+        await createUser(newUser);
 
-        expect(requestMock).toHaveBeenCalledWith('/users/employee', expect.objectContaining({ method: 'POST' }));
-        expect(sentBody()).toEqual(newEmployee);
+        expect(mockRequest).toHaveBeenCalledWith('/users/employee', {
+            method: 'POST',
+            body: JSON.stringify(newUser),
+        });
     });
 
-    it('propagates the error when the email is already taken', async () => {
-        requestMock.mockRejectedValue(new ApiError(409, 'Email already exists'));
+    it('throws an error when the email already exists', async () => {
+        mockRequest.mockRejectedValue(new ApiError(409, 'Email already exists'));
 
-        const promise = createUser(newEmployee);
-
-        await expect(promise).rejects.toThrow('Email already exists');
+        await expect(createUser(newUser)).rejects.toThrow('Email already exists');
     });
 
-    it('sends special characters in the name unchanged', async () => {
-        requestMock.mockResolvedValue({});
+    it('sends special characters in the name', async () => {
+        mockRequest.mockResolvedValue({});
+        const specialUser = { ...newUser, name: 'Žofie "Zo" Dvořáková' };
 
-        await createUser({ ...newEmployee, name: 'Žofie "Zo" Dvořáková' });
+        await createUser(specialUser);
 
-        expect(sentBody().name).toBe('Žofie "Zo" Dvořáková');
+        expect(mockRequest).toHaveBeenCalledWith('/users/employee', {
+            method: 'POST',
+            body: JSON.stringify(specialUser),
+        });
     });
 });
 
 describe('reportProblem', () => {
-    const ticket: ApiTicket = {
-        id: 't-1',
-        title: 'Desk stuck',
-        description_Text: 'It does not move',
-        reportTime: '2026-12-13T10:00:00Z',
-        employeeId: 'user-1',
-        deskId: 'desk-1',
-    };
-
-    it('posts the report and returns the created ticket', async () => {
-        requestMock.mockResolvedValue(ticket);
+    it('sends the report and returns the created ticket', async () => {
+        const ticket = { id: 't-1', title: 'Desk stuck' };
+        mockRequest.mockResolvedValue(ticket);
 
         const result = await reportProblem('Desk stuck', 'It does not move', 'user-1', 'desk-1');
 
-        expect(requestMock).toHaveBeenCalledWith('/api/reports', expect.objectContaining({ method: 'POST' }));
-        expect(sentBody()).toEqual({
-            title: 'Desk stuck',
-            description_Text: 'It does not move',
-            employeeId: 'user-1',
-            deskId: 'desk-1',
-        });
         expect(result).toEqual(ticket);
+        expect(mockRequest).toHaveBeenCalledWith('/api/reports', {
+            method: 'POST',
+            body: JSON.stringify({
+                title: 'Desk stuck',
+                description_Text: 'It does not move',
+                employeeId: 'user-1',
+                deskId: 'desk-1',
+            }),
+        });
     });
 
-    it('propagates the error when the report is rejected', async () => {
-        requestMock.mockRejectedValue(new ApiError(400, 'Title is required'));
+    it('throws an error when the report is not accepted', async () => {
+        mockRequest.mockRejectedValue(new ApiError(400, 'Title is required'));
 
-        const promise = reportProblem('', '', 'user-1', 'desk-1');
-
-        await expect(promise).rejects.toThrow('Title is required');
+        await expect(reportProblem('', '', 'user-1', 'desk-1')).rejects.toThrow('Title is required');
     });
 
-    it('keeps quotes, newlines and emoji in the description intact', async () => {
-        requestMock.mockResolvedValue(ticket);
+    it('sends special characters in the description', async () => {
+        mockRequest.mockResolvedValue({});
         const description = 'Line 1\nIt says "error" 🙁';
 
         await reportProblem('Desk stuck', description, 'user-1', 'desk-1');
 
-        expect(sentBody().description_Text).toBe(description);
+        expect(mockRequest).toHaveBeenCalledWith('/api/reports', {
+            method: 'POST',
+            body: JSON.stringify({
+                title: 'Desk stuck',
+                description_Text: description,
+                employeeId: 'user-1',
+                deskId: 'desk-1',
+            }),
+        });
     });
 });
 
 describe('getDeskById', () => {
-    const desk: ApiDesk = {
+    const apiDesk = {
         id: 'desk-1',
         externalDeskId: 'ext-1',
         minor: 7,
         preferredHeight: 754,
-        secondHeight: 1100,
-        companyHeight: 750,
         employeeId: 'user-1',
-        departmentId: 'dep-1',
     };
 
-    it('returns the desk with its height converted from mm to cm', async () => {
-        requestMock.mockResolvedValue(desk);
+    it('returns the desk with the height in cm', async () => {
+        mockRequest.mockResolvedValue(apiDesk);
 
         const result = await getDeskById('desk-1');
 
-        expect(requestMock).toHaveBeenCalledWith('/api/desks/desk-1');
+        expect(mockRequest).toHaveBeenCalledWith('/api/desks/desk-1');
         expect(result).toEqual({
             id: 'desk-1',
             externalDeskId: 'ext-1',
@@ -164,16 +156,14 @@ describe('getDeskById', () => {
         });
     });
 
-    it('propagates the error when the desk does not exist', async () => {
-        requestMock.mockRejectedValue(new ApiError(404, 'Desk not found'));
+    it('throws an error when the desk does not exist', async () => {
+        mockRequest.mockRejectedValue(new ApiError(404, 'Desk not found'));
 
-        const promise = getDeskById('missing');
-
-        await expect(promise).rejects.toThrow('Desk not found');
+        await expect(getDeskById('missing')).rejects.toThrow('Desk not found');
     });
 
-    it('returns a height of 0 cm for a desk at 0 mm', async () => {
-        requestMock.mockResolvedValue({ ...desk, preferredHeight: 0 });
+    it('returns height 0 when the desk height is 0', async () => {
+        mockRequest.mockResolvedValue({ ...apiDesk, preferredHeight: 0 });
 
         const result = await getDeskById('desk-1');
 
@@ -182,60 +172,80 @@ describe('getDeskById', () => {
 });
 
 describe('setDeskHeight', () => {
-    it('sends the height in mm to the desk\'s height endpoint', async () => {
-        requestMock.mockResolvedValue({ message: 'ok' });
+    it('sends the height in mm', async () => {
+        mockRequest.mockResolvedValue({ message: 'ok' });
 
         await setDeskHeight(72.5, 'ext-1');
 
-        expect(requestMock).toHaveBeenCalledWith('/api/desks/ext-1/height', expect.objectContaining({ method: 'PATCH' }));
-        expect(sentBody()).toEqual({ position_mm: 725 });
+        expect(mockRequest).toHaveBeenCalledWith('/api/desks/ext-1/height', {
+            method: 'PATCH',
+            body: JSON.stringify({ position_mm: 725 }),
+        });
     });
 
-    it.each([29, 151])('rejects height %p without calling the server', async (height) => {
-        const promise = setDeskHeight(height, 'ext-1');
-
-        await expect(promise).rejects.toThrow(HEIGHT_ERROR);
-        expect(requestMock).not.toHaveBeenCalled();
+    it('throws an error when the height is 29 (too low)', async () => {
+        await expect(setDeskHeight(29, 'ext-1')).rejects.toThrow('Height must be between 30 and 150 cm.');
+        expect(mockRequest).not.toHaveBeenCalled();
     });
 
-    it('rejects a height that is not a number', async () => {
-        const promise = setDeskHeight(NaN, 'ext-1');
-
-        await expect(promise).rejects.toThrow(HEIGHT_ERROR);
-        expect(requestMock).not.toHaveBeenCalled();
+    it('throws an error when the height is 151 (too high)', async () => {
+        await expect(setDeskHeight(151, 'ext-1')).rejects.toThrow('Height must be between 30 and 150 cm.');
+        expect(mockRequest).not.toHaveBeenCalled();
     });
 
-    it.each([30, 150])('accepts the boundary height %p', async (height) => {
-        requestMock.mockResolvedValue({ message: 'ok' });
+    it('throws an error when the height is not a number', async () => {
+        await expect(setDeskHeight(NaN, 'ext-1')).rejects.toThrow('Height must be between 30 and 150 cm.');
+        expect(mockRequest).not.toHaveBeenCalled();
+    });
 
-        await setDeskHeight(height, 'ext-1');
+    it('accepts the lowest height 30', async () => {
+        mockRequest.mockResolvedValue({ message: 'ok' });
 
-        expect(sentBody()).toEqual({ position_mm: height * 10 });
+        await setDeskHeight(30, 'ext-1');
+
+        expect(mockRequest).toHaveBeenCalledWith('/api/desks/ext-1/height', {
+            method: 'PATCH',
+            body: JSON.stringify({ position_mm: 300 }),
+        });
+    });
+
+    it('accepts the highest height 150', async () => {
+        mockRequest.mockResolvedValue({ message: 'ok' });
+
+        await setDeskHeight(150, 'ext-1');
+
+        expect(mockRequest).toHaveBeenCalledWith('/api/desks/ext-1/height', {
+            method: 'PATCH',
+            body: JSON.stringify({ position_mm: 1500 }),
+        });
     });
 });
 
 describe('updatePresets', () => {
-    it('in sit mode sends the sit height as preferred and the stand height as second, in mm', async () => {
-        requestMock.mockResolvedValue({ message: 'ok' });
+    it('sends the sit height first in sit mode', async () => {
+        mockRequest.mockResolvedValue({ message: 'ok' });
 
         await updatePresets('user-1', 'sit', 70, 110);
 
-        expect(requestMock).toHaveBeenCalledWith('/users/user-1/presets', expect.objectContaining({ method: 'PATCH' }));
-        expect(sentBody()).toEqual({ presetValue: true, presetHeight: 700, secondHeight: 1100 });
+        expect(mockRequest).toHaveBeenCalledWith('/users/user-1/presets', {
+            method: 'PATCH',
+            body: JSON.stringify({ presetValue: true, presetHeight: 700, secondHeight: 1100 }),
+        });
     });
 
-    it('rejects an out-of-range height without calling the server', async () => {
-        const promise = updatePresets('user-1', 'sit', 70, 151);
-
-        await expect(promise).rejects.toThrow(HEIGHT_ERROR);
-        expect(requestMock).not.toHaveBeenCalled();
-    });
-
-    it('in stand mode sends the stand height as preferred', async () => {
-        requestMock.mockResolvedValue({ message: 'ok' });
+    it('sends the stand height first in stand mode', async () => {
+        mockRequest.mockResolvedValue({ message: 'ok' });
 
         await updatePresets('user-1', 'stand', 70, 110);
 
-        expect(sentBody()).toEqual({ presetValue: false, presetHeight: 1100, secondHeight: 700 });
+        expect(mockRequest).toHaveBeenCalledWith('/users/user-1/presets', {
+            method: 'PATCH',
+            body: JSON.stringify({ presetValue: false, presetHeight: 1100, secondHeight: 700 }),
+        });
+    });
+
+    it('throws an error when a height is too high', async () => {
+        await expect(updatePresets('user-1', 'sit', 70, 151)).rejects.toThrow('Height must be between 30 and 150 cm.');
+        expect(mockRequest).not.toHaveBeenCalled();
     });
 });

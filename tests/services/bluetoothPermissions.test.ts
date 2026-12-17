@@ -1,67 +1,61 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import { requestBluetoothPermissions } from '../../src/services/bluetoothPermissions';
 
-const { PERMISSIONS, RESULTS } = PermissionsAndroid;
+jest.mock('react-native', () => ({
+    Platform: { OS: 'android', Version: 34 },
+    PermissionsAndroid: {
+        PERMISSIONS: {
+            BLUETOOTH_SCAN: 'scan',
+            BLUETOOTH_CONNECT: 'connect',
+            ACCESS_FINE_LOCATION: 'location',
+            POST_NOTIFICATIONS: 'notifications',
+        },
+        RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
+        requestMultiple: jest.fn(),
+    },
+}));
 
-function setPlatform(os: string, version: number) {
-    Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
-    Object.defineProperty(Platform, 'Version', { value: version, configurable: true });
-}
-
-function allWith(status: string) {
-    return async (permissions: string[]) =>
-        Object.fromEntries(permissions.map((p) => [p, status])) as never;
-}
-
-let requestMultiple: jest.SpyInstance;
-const originalOS = Platform.OS;
-const originalVersion = Platform.Version;
+const mockRequestMultiple = PermissionsAndroid.requestMultiple as jest.Mock;
 
 beforeEach(() => {
-    requestMultiple = jest.spyOn(PermissionsAndroid, 'requestMultiple');
-});
-
-afterEach(() => {
-    jest.restoreAllMocks();
-    setPlatform(originalOS, originalVersion as number);
+    jest.clearAllMocks();
+    Platform.OS = 'android';
 });
 
 describe('requestBluetoothPermissions', () => {
-    it('on Android 13+ returns true when scan, connect, location and notifications are granted', async () => {
-        setPlatform('android', 34);
-        requestMultiple.mockImplementation(allWith(RESULTS.GRANTED));
+    it('returns true when all permissions are granted', async () => {
+        mockRequestMultiple.mockResolvedValue({
+            scan: 'granted',
+            connect: 'granted',
+            location: 'granted',
+            notifications: 'granted',
+        });
 
-        const granted = await requestBluetoothPermissions();
+        const result = await requestBluetoothPermissions();
 
-        expect(granted).toBe(true);
-        expect(requestMultiple).toHaveBeenCalledWith([
-            PERMISSIONS.BLUETOOTH_SCAN,
-            PERMISSIONS.BLUETOOTH_CONNECT,
-            PERMISSIONS.ACCESS_FINE_LOCATION,
-            PERMISSIONS.POST_NOTIFICATIONS,
-        ]);
+        expect(result).toBe(true);
+        expect(mockRequestMultiple).toHaveBeenCalledWith(['scan', 'connect', 'location', 'notifications']);
     });
 
     it('returns false when one permission is denied', async () => {
-        setPlatform('android', 34);
-        requestMultiple.mockResolvedValue({
-            [PERMISSIONS.BLUETOOTH_SCAN]: RESULTS.GRANTED,
-            [PERMISSIONS.BLUETOOTH_CONNECT]: RESULTS.DENIED,
-            [PERMISSIONS.ACCESS_FINE_LOCATION]: RESULTS.GRANTED,
-            [PERMISSIONS.POST_NOTIFICATIONS]: RESULTS.GRANTED,
-        } as never);
+        mockRequestMultiple.mockResolvedValue({
+            scan: 'granted',
+            connect: 'denied',
+            location: 'granted',
+            notifications: 'granted',
+        });
 
-        const granted = await requestBluetoothPermissions();
+        const result = await requestBluetoothPermissions();
 
-        expect(granted).toBe(false);
+        expect(result).toBe(false);
     });
 
-    it('returns true on iOS without asking for Android permissions', async () => {
-        setPlatform('ios', 17);
+    it('returns true on iOS without asking for permissions', async () => {
+        Platform.OS = 'ios';
 
-        const granted = await requestBluetoothPermissions();
+        const result = await requestBluetoothPermissions();
 
-        expect(granted).toBe(true);
-        expect(requestMultiple).not.toHaveBeenCalled();
+        expect(result).toBe(true);
+        expect(mockRequestMultiple).not.toHaveBeenCalled();
     });
 });

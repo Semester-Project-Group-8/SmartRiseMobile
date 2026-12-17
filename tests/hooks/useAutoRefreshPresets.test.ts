@@ -2,27 +2,18 @@ import { renderHook } from '@testing-library/react-native';
 import { useAutoRefreshPresets } from '../../src/hooks/useAutoRefreshPresets';
 import { usePresets } from '../../src/context/PresetsContext';
 
-jest.mock('@react-navigation/native', () => {
-    const { useEffect } = jest.requireActual('react');
-    return { useFocusEffect: (effect: () => () => void) => useEffect(effect, [effect]) };
-});
+jest.mock('@react-navigation/native', () => ({
+    useFocusEffect: jest.requireActual('react').useEffect,
+}));
 jest.mock('../../src/context/PresetsContext', () => ({ usePresets: jest.fn() }));
 
-const usePresetsMock = usePresets as jest.MockedFunction<typeof usePresets>;
-
-function givenRefresh(refreshPresets: () => Promise<void>) {
-    usePresetsMock.mockReturnValue({
-        sit: 70,
-        stand: 100,
-        mode: 'stand',
-        savePresets: jest.fn(),
-        refreshPresets,
-    });
-}
+const mockUsePresets = usePresets as jest.Mock;
+const mockRefresh = jest.fn();
 
 beforeEach(() => {
+    jest.clearAllMocks();
     jest.useFakeTimers();
-    usePresetsMock.mockReset();
+    mockUsePresets.mockReturnValue({ refreshPresets: mockRefresh });
 });
 
 afterEach(() => {
@@ -30,34 +21,28 @@ afterEach(() => {
 });
 
 describe('useAutoRefreshPresets', () => {
-    it('refreshes on focus and then every 10 seconds', async () => {
-        const refresh = jest.fn().mockResolvedValue(undefined);
-        givenRefresh(refresh);
+    it('refreshes at the start and then every 10 seconds', async () => {
         await renderHook(() => useAutoRefreshPresets());
 
-        jest.advanceTimersByTime(30_000);
+        jest.advanceTimersByTime(30000);
 
-        expect(refresh).toHaveBeenCalledTimes(4);
+        expect(mockRefresh).toHaveBeenCalledTimes(4);
     });
 
-    it('stops refreshing after the screen loses focus', async () => {
-        const refresh = jest.fn().mockResolvedValue(undefined);
-        givenRefresh(refresh);
+    it('stops refreshing when the screen is closed', async () => {
         const { unmount } = await renderHook(() => useAutoRefreshPresets());
 
         await unmount();
-        jest.advanceTimersByTime(60_000);
+        jest.advanceTimersByTime(60000);
 
-        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
 
-    it('does not refresh a second time before 10 seconds have passed', async () => {
-        const refresh = jest.fn().mockResolvedValue(undefined);
-        givenRefresh(refresh);
+    it('does not refresh again before 10 seconds have passed', async () => {
         await renderHook(() => useAutoRefreshPresets());
 
-        jest.advanceTimersByTime(9_999);
+        jest.advanceTimersByTime(9999);
 
-        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
 });

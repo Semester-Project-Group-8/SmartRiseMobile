@@ -1,64 +1,52 @@
+import * as SecureStore from 'expo-secure-store';
 import { request } from '../../src/services/request';
-import { resetSecureStore } from '../helpers/mockSecureStore';
 
-jest.mock('expo-secure-store', () => require('../helpers/mockSecureStore').secureStoreMock);
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn() }));
 jest.mock('../../src/services/config', () => ({ API_URL: 'https://api.test' }));
 
-const fetchMock = jest.fn();
-
-function response(status: number, body = ''): Response {
-    return {
-        ok: status >= 200 && status < 300,
-        status,
-        text: async () => body,
-    } as unknown as Response;
-}
+const mockGetItem = SecureStore.getItemAsync as jest.Mock;
+const mockFetch = jest.fn();
 
 beforeEach(() => {
-    resetSecureStore();
-    fetchMock.mockReset();
-    globalThis.fetch = fetchMock;
-    jest.spyOn(console, 'warn').mockImplementation(() => { });
-});
-
-afterEach(() => {
-    jest.restoreAllMocks();
+    jest.clearAllMocks();
+    mockGetItem.mockResolvedValue(null);
+    globalThis.fetch = mockFetch;
+    console.warn = jest.fn();
 });
 
 describe('request', () => {
-    it('sends the stored token and returns the parsed JSON body', async () => {
-        resetSecureStore({ token: 'abc123' });
-        fetchMock.mockResolvedValue(response(200, '{"id":"1"}'));
+    it('sends the saved token and returns the data', async () => {
+        mockGetItem.mockResolvedValue('my-token');
+        mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"id":"1"}' });
 
         const result = await request('/users/1');
 
-        expect(fetchMock).toHaveBeenCalledWith('https://api.test/users/1', {
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer abc123' },
-        });
         expect(result).toEqual({ id: '1' });
+        expect(mockFetch).toHaveBeenCalledWith('https://api.test/users/1', {
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer my-token' },
+        });
     });
 
-    it('throws an error with the server message when the response is not ok', async () => {
-        fetchMock.mockResolvedValue(response(403, '{"message":"Account pending"}'));
+    it('throws the error message from the server', async () => {
+        mockFetch.mockResolvedValue({ ok: false, status: 403, text: async () => '{"message":"Account pending"}' });
 
-        const promise = request('/api/login');
-
-        await expect(promise).rejects.toMatchObject({ status: 403, message: 'Account pending' });
+        await expect(request('/api/login')).rejects.toMatchObject({
+            status: 403,
+            message: 'Account pending',
+        });
     });
 
-    it('throws a "can\'t reach the server" error with status 0 when offline', async () => {
-        fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    it('throws an error when the server cannot be reached', async () => {
+        mockFetch.mockRejectedValue(new Error('Network request failed'));
 
-        const promise = request('/users');
-
-        await expect(promise).rejects.toMatchObject({
+        await expect(request('/users')).rejects.toMatchObject({
             status: 0,
             message: "Can't reach the server at https://api.test. Check your Wi-Fi and that the backend is running.",
         });
     });
 
-    it('returns undefined when a successful response has an empty body', async () => {
-        fetchMock.mockResolvedValue(response(204, ''));
+    it('returns undefined when the response is empty', async () => {
+        mockFetch.mockResolvedValue({ ok: true, status: 204, text: async () => '' });
 
         const result = await request('/api/desks/1/assignment', { method: 'DELETE' });
 
