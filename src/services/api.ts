@@ -51,7 +51,7 @@ function toDesk(desk: ApiDesk): Desk {
         id: desk.id,
         externalDeskId: desk.externalDeskId,
         deskNum: desk.minor,
-        currentHeight: Math.round(desk.preferredHeight / 10), // mm -> cm
+        currentHeight: Math.round(desk.preferredHeight / 10), 
         isConnected: false,
         assignedUserID: desk.employeeId ?? null,
         picoID: '',
@@ -65,13 +65,12 @@ function checkHeight(height: number) {
 }
 
 
-export async function login(email: string, password: string): Promise<string> {
+export async function login(email: string, password: string): Promise<ApiLoginResponse> {
     try {
-        const result = await request<ApiLoginResponse>('/api/login', {
+        return await request<ApiLoginResponse>('/api/login', {
             method: 'POST',
             body: JSON.stringify({ userMail: email.trim(), password }),
         });
-        return result.token;
     } catch (error) {
         if (error instanceof ApiError && (error.status === 400 || error.status === 401)) {
             throw new Error('Wrong email or password');
@@ -93,23 +92,13 @@ export async function createUser(data: ApiCreateEmployeeRequest): Promise<void> 
     });
 }
 
-export async function getUsers(): Promise<User[]> {
-    const employees = await request<ApiEmployee[]>('/users');
-    return employees.map(toUser);
-}
 
 export async function getUserById(id: string): Promise<User> {
-    const employee = await request<ApiEmployee>(`/users/${id}`);
+    const employee = await request<ApiEmployee>(`/users/${encodeURIComponent(id)}`);
     return toUser(employee);
 }
 
-export async function getUserByEmail(email: string): Promise<User | undefined> {
-    const employees = await request<ApiEmployee[]>('/users');
-    const found = employees.find((e) => e.email.toLowerCase() === email.trim().toLowerCase());
-    return found ? toUser(found) : undefined;
-}
 
-// The chosen mode's height goes to preferredHeight, the other one to secondHeight (both in mm).
 export async function updatePresets(userId: string, mode: 'sit' | 'stand', sit: number, stand: number): Promise<void> {
     checkHeight(sit);
     checkHeight(stand);

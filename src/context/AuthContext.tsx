@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import * as SecureStore from 'expo-secure-store';
-import { login as apiLogin, getUserByEmail, approvalMessage } from '../services/api';
+import { login as apiLogin, getUserById, approvalMessage } from '../services/api';
 import type { User } from '../types/user';
 
 type AuthContextType = {
@@ -24,15 +24,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [isLoading, setIsLoading] = useState(true);
 
     const login = async (email: string, password: string) => {
-        const token = await apiLogin(email, password);
+        const { token, id } = await apiLogin(email, password);
         await SecureStore.setItemAsync("token", token);
 
         try {
-            const found = await getUserByEmail(email);
-            if (!found) {
-                throw new Error("Logged in, but your profile wasn't found.");
-            }
-            // Safety net in case the backend still issues a token to unapproved accounts.
+            const found = await getUserById(id);
+            
             if (found.approval !== 'approved') {
                 throw new Error(approvalMessage(found.approval));
             }
