@@ -53,8 +53,13 @@ export function PresetsProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         let cancelled = false;
         const loadPresets = async () => {
-            const saved = await SecureStore.getItemAsync("presets");
-            const parsed = saved ? JSON.parse(saved) : DEFAULTS;
+            let parsed = DEFAULTS;
+            try {
+                const saved = await SecureStore.getItemAsync("presets");
+                if (saved) parsed = JSON.parse(saved);
+            } catch (error) {
+                console.warn('Could not load saved presets:', error);
+            }
             if (cancelled) return;
             setSit(parsed.sit ?? DEFAULTS.sit);
             setStand(parsed.stand ?? DEFAULTS.stand);
