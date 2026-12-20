@@ -75,6 +75,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         await SecureStore.deleteItemAsync("user");
                     }
                 }
+            } catch (error) {
+                console.warn('Could not restore saved login:', error);
+                await SecureStore.deleteItemAsync("token").catch(() => { });
+                await SecureStore.deleteItemAsync("user").catch(() => { });
             } finally {
                 setIsLoading(false);
             }
