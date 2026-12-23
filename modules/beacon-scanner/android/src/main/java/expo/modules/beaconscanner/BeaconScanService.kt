@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Intent
@@ -159,9 +158,6 @@ class BeaconScanService : Service() {
             return
         }
 
-        val filter = ScanFilter.Builder()
-            .setDeviceName(expectedName)
-            .build()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
@@ -180,7 +176,8 @@ class BeaconScanService : Service() {
         }
 
         try {
-            scanner.startScan(listOf(filter), settings, callback)
+            // Pass null to avoid hardware name filtering dropping beacons that don't put name in adv packet
+            scanner.startScan(null, settings, callback)
             scanCallback = callback
             handler.post(expireBeaconsRunnable)
         } catch (error: SecurityException) {
@@ -207,12 +204,20 @@ class BeaconScanService : Service() {
         val address = result.device.address
         val now = System.currentTimeMillis()
         val trackedBeacon = trackedBeacons[address]
-        val expectedName = beaconName?.takeIf { it.isNotBlank() } ?: return
+        val expectedName = beaconName?.takeIf { it.isNotBlank() } ?: "BLESmart"
         val detectedName = result.scanRecord?.deviceName ?: result.device.name
 
-        if (detectedName != expectedName) {
+        // Target and match only BLESmart_****** or matching expectedName
+        val matches = (detectedName != null && detectedName.startsWith("BLESmart", ignoreCase = true)) ||
+                      (result.device.name != null && result.device.name!!.startsWith("BLESmart", ignoreCase = true)) ||
+                      (detectedName != null && detectedName.contains(expectedName, ignoreCase = true)) ||
+                      (result.device.name != null && result.device.name!!.contains(expectedName, ignoreCase = true))
+
+        if (!matches) {
             return
         }
+
+        Log.d(TAG, "Matched BLESmart device: name=$detectedName, address=$address, rssi=${result.rssi}")
         
         if (trackedBeacon != null) {
             trackedBeacon.lastSeenAt = now
@@ -338,11 +343,21 @@ class BeaconScanService : Service() {
     }
 
     private fun hasBluetoothPermission(): Boolean {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.BLUETOOTH_SCAN,
             ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     private fun createNotificationChannel() {
