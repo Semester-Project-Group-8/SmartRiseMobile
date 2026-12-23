@@ -31,6 +31,7 @@ export type ApiCreateEmployeeRequest = {
 
 export type ApiLoginResponse = {
   token: string;
+  id: string;
 };
 
 export type ApiMessage = {
